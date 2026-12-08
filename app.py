@@ -14,7 +14,7 @@ app.config['SECRET_KEY'] = 'hsg-tin-hoc-secret-key-2026'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///hsg_judge.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-# Đã cấu hình sẵn máy chấm trực tuyến (không cần cài Docker)
+# Cấu hình máy chấm trực tuyến Judge0 CE
 JUDGE0_URL = "https://ce.judge0.com/submissions?base64_encoded=false&wait=true"
 
 db = SQLAlchemy(app)
@@ -66,67 +66,72 @@ BASE_LAYOUT = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HSG Code Arena - Luyện Thi Tin Học</title>
-    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <title>HSG Code Arena - Hệ Thống Luyện Thi Tin Học</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <!-- Bootstrap 5.3 & Bootstrap Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
-    <!-- CodeMirror (Trình soạn thảo code chuyên nghiệp) -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/theme/dracula.min.css">
     <style>
         :root {
-            --primary-gradient: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+            --nav-bg: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
             --bg-body: #f1f5f9;
         }
         body {
             font-family: 'Inter', sans-serif;
             background-color: var(--bg-body);
-            color: #1e293b;
+            color: #0f172a;
         }
         .navbar-custom {
-            background: var(--primary-gradient);
-            box-shadow: 0 4px 12px rgba(30, 58, 138, 0.15);
-            padding: 0.75rem 0;
+            background: var(--nav-bg);
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.15);
+            padding: 0.7rem 0;
         }
         .navbar-brand {
-            font-weight: 700;
+            font-weight: 800;
             letter-spacing: -0.5px;
             font-size: 1.3rem;
         }
         .nav-link {
             font-weight: 500;
             color: rgba(255, 255, 255, 0.85) !important;
+            border-radius: 8px;
+            padding: 0.45rem 0.9rem !important;
             transition: all 0.2s;
-            border-radius: 6px;
-            padding: 0.5rem 0.9rem !important;
         }
         .nav-link:hover {
             color: #fff !important;
             background: rgba(255, 255, 255, 0.12);
         }
         .card-modern {
-            border: none;
-            border-radius: 12px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
             background: #ffffff;
             overflow: hidden;
         }
         .card-header-modern {
             background: #ffffff;
             border-bottom: 1px solid #e2e8f0;
-            padding: 1rem 1.25rem;
+            padding: 0.95rem 1.25rem;
             font-weight: 600;
+        }
+        .stat-card {
+            border: none;
+            border-radius: 14px;
+            background: #fff;
+            padding: 1.2rem 1.4rem;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+            border-left: 4px solid #2563eb;
         }
         .table-modern thead th {
             background-color: #f8fafc;
             color: #475569;
-            font-weight: 600;
+            font-weight: 700;
             text-transform: uppercase;
-            font-size: 0.78rem;
-            letter-spacing: 0.5px;
+            font-size: 0.75rem;
+            letter-spacing: 0.6px;
             border-bottom: 2px solid #e2e8f0;
             padding: 0.9rem 1rem;
         }
@@ -138,39 +143,45 @@ BASE_LAYOUT = """
         .table-modern tbody tr:hover {
             background-color: #f8fafc;
         }
-        pre, code, .CodeMirror {
+        pre, code, .CodeMirror, .mono-input {
             font-family: 'JetBrains Mono', monospace !important;
         }
         .CodeMirror {
-            height: 420px;
-            border-radius: 8px;
+            height: 410px;
+            border-radius: 0 0 10px 10px;
             font-size: 14px;
-            border: 1px solid #334155;
+            line-height: 1.55;
         }
         .sample-box {
             background: #f8fafc;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             padding: 0.75rem;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             color: #0f172a;
             margin-bottom: 0;
         }
         .badge-diff-easy { background-color: #dcfce7; color: #166534; font-weight: 600; }
         .badge-diff-med { background-color: #fef3c7; color: #92400e; font-weight: 600; }
         .badge-diff-hard { background-color: #fee2e2; color: #991b1b; font-weight: 600; }
-        .btn-run {
-            background: linear-gradient(135deg, #059669 0%, #10b981 100%);
-            border: none;
-            font-weight: 600;
-            padding: 0.6rem 1.5rem;
-            border-radius: 8px;
-            box-shadow: 0 4px 10px rgba(16, 185, 129, 0.25);
-            transition: transform 0.15s;
+        
+        /* Thanh công cụ nộp bài 4 nút */
+        .action-toolbar {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 0.75rem;
         }
-        .btn-run:hover {
-            transform: translateY(-1px);
-            background: linear-gradient(135deg, #047857 0%, #059669 100%);
+        .nav-pills-custom .nav-link {
+            color: #475569 !important;
+            background: #e2e8f0;
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 0.4rem 0.9rem !important;
+        }
+        .nav-pills-custom .nav-link.active {
+            color: #ffffff !important;
+            background: #1e3a8a;
         }
     </style>
 </head>
@@ -178,12 +189,16 @@ BASE_LAYOUT = """
 <nav class="navbar navbar-expand-lg navbar-dark navbar-custom mb-4">
     <div class="container">
         <a class="navbar-brand d-flex align-items-center gap-2" href="/">
-            <i class="bi bi-terminal-fill text-warning"></i> HSG Code Arena
+            <span class="bg-warning text-dark rounded-2 px-2 py-0 fw-black">&lt;/&gt;</span>
+            <span>HSG Code Arena</span>
         </a>
-        <div class="collapse navbar-collapse">
-            <ul class="navbar-nav me-auto gap-1 ms-3">
-                <li class="nav-item"><a class="nav-link" href="/"><i class="bi bi-journal-code me-1"></i> Kho bài tập</a></li>
-                <li class="nav-item"><a class="nav-link" href="/leaderboard"><i class="bi bi-trophy me-1"></i> Bảng xếp hạng</a></li>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="mainNav">
+            <ul class="navbar-nav me-auto gap-1 ms-lg-3">
+                <li class="nav-item"><a class="nav-link" href="/"><i class="bi bi-grid-fill me-1"></i> Kho bài tập</a></li>
+                <li class="nav-item"><a class="nav-link" href="/leaderboard"><i class="bi bi-trophy-fill me-1"></i> Bảng xếp hạng</a></li>
                 {% if current_user.is_authenticated and current_user.is_admin %}
                 <li class="nav-item"><a class="nav-link text-warning fw-bold" href="/admin"><i class="bi bi-plus-circle-fill me-1"></i> Quản lý Đề bài</a></li>
                 {% endif %}
@@ -191,13 +206,13 @@ BASE_LAYOUT = """
             <ul class="navbar-nav align-items-center gap-2">
                 {% if current_user.is_authenticated %}
                 <li class="nav-item">
-                    <span class="badge bg-white text-primary px-3 py-2 rounded-pill shadow-sm">
-                        <i class="bi bi-person-circle me-1"></i> {{ current_user.fullname }}
+                    <span class="badge bg-white text-dark px-3 py-2 rounded-pill shadow-sm">
+                        <i class="bi bi-person-badge-fill text-primary me-1"></i> {{ current_user.fullname }}
                     </span>
                 </li>
-                <li class="nav-item"><a class="nav-link" href="/logout"><i class="bi bi-box-arrow-right me-1"></i> Thoát</a></li>
+                <li class="nav-item"><a class="nav-link" href="/logout"><i class="bi bi-box-arrow-right me-1"></i> Đăng xuất</a></li>
                 {% else %}
-                <li class="nav-item"><a class="btn btn-light btn-sm fw-semibold text-primary px-3 rounded-pill" href="/login">Đăng nhập / Đăng ký</a></li>
+                <li class="nav-item"><a class="btn btn-warning btn-sm fw-bold text-dark px-3 rounded-pill" href="/login">Đăng nhập / Đăng ký</a></li>
                 {% endif %}
             </ul>
         </div>
@@ -226,16 +241,37 @@ def render_page(content_html, **kwargs):
     return render_template_string(full_html, **kwargs)
 
 INDEX_HTML = """
-<div class="row align-items-center mb-4">
-    <div class="col-md-7">
-        <h3 class="fw-bold mb-1 text-dark">Danh sách Bài tập Luyện thi</h3>
-        <p class="text-muted mb-0">Chọn bài tập bên dưới để rèn luyện kỹ năng lập trình thi Học sinh giỏi.</p>
+<!-- Thống kê tổng quan -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="stat-card" style="border-left-color: #2563eb;">
+            <div class="text-muted small fw-semibold text-uppercase">Tổng số bài tập</div>
+            <div class="fs-3 fw-bold text-dark mt-1">{{ problems|length }} <span class="fs-6 fw-normal text-muted">bài</span></div>
+        </div>
     </div>
-    <div class="col-md-5 d-flex justify-content-md-end mt-3 mt-md-0">
+    <div class="col-md-4">
+        <div class="stat-card" style="border-left-color: #10b981;">
+            <div class="text-muted small fw-semibold text-uppercase">Tiến độ của bạn</div>
+            <div class="fs-3 fw-bold text-success mt-1">{{ solved_ids|length }} / {{ problems|length }} <span class="fs-6 fw-normal text-muted">đã giải</span></div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card" style="border-left-color: #f59e0b;">
+            <div class="text-muted small fw-semibold text-uppercase">Trình chấm trực tuyến</div>
+            <div class="fs-5 fw-bold text-dark mt-2"><i class="bi bi-lightning-charge-fill text-warning"></i> C++ 17 & Python 3</div>
+        </div>
+    </div>
+</div>
+
+<div class="row align-items-center mb-3">
+    <div class="col-md-7">
+        <h4 class="fw-bold mb-0 text-dark">Danh Sách Bài Luyện Tập</h4>
+    </div>
+    <div class="col-md-5 d-flex justify-content-md-end mt-2 mt-md-0">
         <form class="d-flex align-items-center gap-2" method="GET">
-            <label class="text-muted fw-medium text-nowrap"><i class="bi bi-funnel"></i> Chuyên đề:</label>
-            <select name="topic" class="form-select shadow-sm border-0 rounded-3" onchange="this.form.submit()">
-                <option value="">Tất cả chuyên đề</option>
+            <label class="text-muted small fw-semibold text-nowrap"><i class="bi bi-funnel-fill"></i> Chuyên đề:</label>
+            <select name="topic" class="form-select form-select-sm shadow-sm rounded-3" onchange="this.form.submit()">
+                <option value="">-- Tất cả chuyên đề --</option>
                 {% for t in topics %}
                 <option value="{{ t }}" {% if t == current_topic %}selected{% endif %}>{{ t }}</option>
                 {% endfor %}
@@ -250,11 +286,11 @@ INDEX_HTML = """
             <thead>
                 <tr>
                     <th style="width: 130px;">Trạng thái</th>
-                    <th style="width: 120px;">Mã bài</th>
+                    <th style="width: 110px;">Mã bài</th>
                     <th>Tên bài tập</th>
                     <th>Chuyên đề</th>
-                    <th style="width: 130px;">Độ khó</th>
-                    <th class="text-end" style="width: 130px;">Thao tác</th>
+                    <th style="width: 120px;">Độ khó</th>
+                    <th class="text-end" style="width: 140px;">Thao tác</th>
                 </tr>
             </thead>
             <tbody>
@@ -266,14 +302,14 @@ INDEX_HTML = """
                                 <i class="bi bi-check-circle-fill me-1"></i>Đã giải
                             </span>
                         {% else %}
-                            <span class="badge bg-secondary-subtle text-secondary px-2 py-1 rounded-pill">
+                            <span class="badge bg-light text-secondary border px-2 py-1 rounded-pill">
                                 <i class="bi bi-circle me-1"></i>Chưa làm
                             </span>
                         {% endif %}
                     </td>
                     <td><span class="fw-bold text-primary font-monospace">{{ p.code }}</span></td>
                     <td>
-                        <a href="/problem/{{ p.id }}" class="text-decoration-none text-dark fw-semibold fs-6">{{ p.title }}</a>
+                        <a href="/problem/{{ p.id }}" class="text-decoration-none text-dark fw-bold">{{ p.title }}</a>
                     </td>
                     <td><span class="badge bg-primary-subtle text-primary rounded-2 px-2 py-1">{{ p.topic }}</span></td>
                     <td>
@@ -286,8 +322,8 @@ INDEX_HTML = """
                         {% endif %}
                     </td>
                     <td class="text-end">
-                        <a href="/problem/{{ p.id }}" class="btn btn-sm btn-primary rounded-pill px-3 fw-medium">
-                            Giải bài <i class="bi bi-arrow-right ms-1"></i>
+                        <a href="/problem/{{ p.id }}" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
+                            Vào làm bài <i class="bi bi-chevron-right"></i>
                         </a>
                     </td>
                 </tr>
@@ -299,39 +335,45 @@ INDEX_HTML = """
 """
 
 PROBLEM_HTML = """
-<div class="mb-3">
-    <a href="/" class="text-decoration-none text-muted fw-medium"><i class="bi bi-arrow-left me-1"></i> Quay lại danh sách bài</a>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <a href="/" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-medium">
+        <i class="bi bi-arrow-left me-1"></i> Danh sách bài tập
+    </a>
+    <span id="draftStatusBadge" class="badge bg-light text-muted border px-3 py-2 rounded-pill">
+        <i class="bi bi-cloud-check me-1"></i> Chưa có bản nháp lưu trữ
+    </span>
 </div>
+
 <div class="row g-4">
     <!-- Cột trái: Đề bài -->
     <div class="col-lg-5">
         <div class="card card-modern h-100">
-            <div class="card-header-modern">
-                <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <span class="badge bg-primary mb-1 font-monospace">{{ problem.code }}</span>
-                        <h4 class="fw-bold mb-1">{{ problem.title }}</h4>
-                    </div>
+            <div class="card-header-modern bg-light">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="badge bg-primary font-monospace fs-6">{{ problem.code }}</span>
+                    <span class="badge bg-secondary-subtle text-dark border"><i class="bi bi-stopwatch"></i> {{ problem.time_limit }}s</span>
                 </div>
-                <div class="d-flex gap-3 text-muted small mt-2">
-                    <span><i class="bi bi-tag-fill text-primary"></i> {{ problem.topic }}</span>
-                    <span><i class="bi bi-stopwatch-fill text-danger"></i> Giới hạn: <b>{{ problem.time_limit }}s</b></span>
-                </div>
+                <h4 class="fw-bold mb-1 mt-2 text-dark">{{ problem.title }}</h4>
+                <div class="small text-muted"><i class="bi bi-bookmark-fill text-primary"></i> Chuyên đề: <b>{{ problem.topic }}</b></div>
             </div>
             <div class="card-body">
-                <div class="mb-4" style="white-space: pre-line; line-height: 1.65;">{{ problem.description }}</div>
+                <div class="mb-4" style="white-space: pre-line; line-height: 1.65; font-size: 0.96rem;">{{ problem.description }}</div>
                 
-                <h6 class="fw-bold text-primary"><i class="bi bi-box-arrow-in-right me-1"></i> Dữ liệu vào (Input):</h6>
-                <p class="mb-3 small" style="white-space: pre-line;">{{ problem.input_desc }}</p>
+                <div class="p-3 bg-light rounded-3 border mb-3">
+                    <h6 class="fw-bold text-primary mb-1"><i class="bi bi-box-arrow-in-right me-1"></i> Dữ liệu vào (Input):</h6>
+                    <div class="small text-dark" style="white-space: pre-line;">{{ problem.input_desc }}</div>
+                </div>
                 
-                <h6 class="fw-bold text-success"><i class="bi bi-box-arrow-right me-1"></i> Kết quả (Output):</h6>
-                <p class="mb-4 small" style="white-space: pre-line;">{{ problem.output_desc }}</p>
+                <div class="p-3 bg-light rounded-3 border mb-4">
+                    <h6 class="fw-bold text-success mb-1"><i class="bi bi-box-arrow-right me-1"></i> Kết quả (Output):</h6>
+                    <div class="small text-dark" style="white-space: pre-line;">{{ problem.output_desc }}</div>
+                </div>
                 
-                <h6 class="fw-bold mb-2"><i class="bi bi-code-square me-1"></i> Ví dụ minh họa:</h6>
+                <h6 class="fw-bold mb-2"><i class="bi bi-terminal-split me-1"></i> Test ví dụ của đề bài:</h6>
                 <div class="row g-2">
                     <div class="col-6">
                         <div class="small fw-semibold text-muted mb-1">Input mẫu:</div>
-                        <pre class="sample-box">{{ problem.sample_in }}</pre>
+                        <pre class="sample-box" id="sampleInputText">{{ problem.sample_in }}</pre>
                     </div>
                     <div class="col-6">
                         <div class="small fw-semibold text-muted mb-1">Output mẫu:</div>
@@ -342,52 +384,96 @@ PROBLEM_HTML = """
         </div>
     </div>
 
-    <!-- Cột phải: Code Editor & Kết quả -->
+    <!-- Cột phải: Khung soạn thảo + 4 Chức năng Nộp/Chạy/Nháp -->
     <div class="col-lg-7">
         <div class="card card-modern">
-            <div class="card-header-modern d-flex justify-content-between align-items-center">
-                <span class="fw-bold"><i class="bi bi-code-slash text-primary me-1"></i> Trình soạn thảo mã nguồn</span>
+            <!-- Thanh chọn ngôn ngữ -->
+            <div class="card-header-modern d-flex justify-content-between align-items-center bg-dark text-white py-2 px-3">
                 <div class="d-flex align-items-center gap-2">
-                    <label class="small text-muted fw-medium">Ngôn ngữ:</label>
-                    <select id="language" class="form-select form-select-sm w-auto fw-semibold" onchange="changeEditorMode()">
+                    <i class="bi bi-file-earmark-code-fill text-warning"></i>
+                    <span class="fw-semibold small">Trình soạn thảo mã nguồn</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-light btn-sm py-0 px-2 small" onclick="resetTemplate()" title="Khôi phục code mẫu">
+                        <i class="bi bi-arrow-counterclockwise"></i> Mẫu
+                    </button>
+                    <select id="language" class="form-select form-select-sm w-auto fw-bold bg-secondary text-white border-0" onchange="changeEditorMode()">
                         <option value="cpp">C++ (GCC 9.2)</option>
                         <option value="python">Python 3.8</option>
                     </select>
                 </div>
             </div>
-            <div class="card-body">
-                <div class="alert alert-primary bg-primary-subtle border-0 py-2 px-3 small d-flex align-items-center gap-2 mb-3">
-                    <i class="bi bi-info-circle-fill fs-5 text-primary"></i>
-                    <div>Em có thể giữ nguyên <code>freopen(...)</code> trong code C++, hệ thống sẽ tự động xử lý khi chấm bài.</div>
-                </div>
-                
-                <textarea id="codeEditor"></textarea>
-                
-                <div class="d-flex justify-content-between align-items-center mt-3">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetTemplate()">
-                        <i class="bi bi-arrow-counterclockwise"></i> Khôi phục khung mẫu
+            
+            <!-- Khu vực gõ code -->
+            <textarea id="codeEditor"></textarea>
+            
+            <div class="card-body p-3">
+                <!-- THANH 4 NÚT CHỨC NĂNG CHÍNH -->
+                <div class="action-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="d-flex flex-wrap gap-2">
+                        <!-- Ô 1: Chạy Test (Kiểm tra hợp lệ) -->
+                        <button id="btnValidate" onclick="validateCode()" class="btn btn-info text-dark fw-semibold btn-sm px-3 py-2 rounded-3 shadow-sm">
+                            <i class="bi bi-shield-check me-1"></i> 1. Chạy Test (Hợp lệ)
+                        </button>
+                        
+                        <!-- Ô 2: Mở khung Chạy thử kết quả -->
+                        <button type="button" onclick="toggleCustomTest()" class="btn btn-outline-primary fw-semibold btn-sm px-3 py-2 rounded-3 bg-white">
+                            <i class="bi bi-terminal me-1"></i> 2. Chạy thử kết quả
+                        </button>
+                        
+                        <!-- Ô 3: Lưu nháp -->
+                        <button type="button" onclick="saveDraft()" class="btn btn-outline-secondary fw-semibold btn-sm px-3 py-2 rounded-3 bg-white">
+                            <i class="bi bi-floppy me-1"></i> 3. Lưu nháp
+                        </button>
+                    </div>
+                    
+                    <!-- Ô 4: Nộp bài lấy điểm -->
+                    <button id="btnSubmit" onclick="submitOfficial()" class="btn btn-success fw-bold btn-sm px-4 py-2 rounded-3 shadow">
+                        <i class="bi bi-send-check-fill me-1"></i> 4. Nộp bài lấy điểm
                     </button>
-                    <button id="submitBtn" onclick="submitCode()" class="btn btn-success btn-run text-white">
-                        <i class="bi bi-play-fill fs-5 align-middle"></i> Nộp bài & Chấm điểm
-                    </button>
                 </div>
-                
-                <div id="resultBox" class="mt-4"></div>
+
+                <!-- KHUNG 2: CHẠY THỬ KẾT QUẢ (Ô NHẬP INPUT & Ô XUẤT KẾT QUẢ) -->
+                <div id="customTestPanel" class="card border-primary-subtle bg-light mb-3" style="display: none;">
+                    <div class="card-header bg-primary-subtle text-primary fw-bold py-2 px-3 d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-cpu me-1"></i> Chạy thử với dữ liệu tự nhập</span>
+                        <button type="button" class="btn btn-primary btn-sm fw-semibold px-3" id="btnRunCustom" onclick="runCustomTest()">
+                            <i class="bi bi-play-fill"></i> Chạy ngay
+                        </button>
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-dark">Ô nhập dữ liệu vào (Input):</label>
+                                <textarea id="customInput" class="form-control mono-input small" rows="4" placeholder="Nhập dữ liệu đầu vào tại đây...">{{ problem.sample_in }}</textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-success">Ô xuất kết quả chạy (Output):</label>
+                                <textarea id="customOutput" class="form-control mono-input small bg-dark text-warning" rows="4" readonly placeholder="Kết quả chương trình in ra sẽ hiện ở đây..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KHUNG HIỂN THỊ KẾT QUẢ CHẤM / KIỂM TRA HỢP LỆ -->
+                <div id="resultBox"></div>
             </div>
         </div>
     </div>
 </div>
 
-<!-- CodeMirror Scripts -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/mode/clike/clike.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/mode/python/python.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/addon/edit/closebrackets.min.js"></script>
 
 <script>
+const PROBLEM_ID = "{{ problem.id }}";
+const USER_ID = "{{ current_user.id }}";
+
 const templates = {
-    cpp: `#include <bits/stdc++.h>\\nusing namespace std;\\n\\nint main() {\\n    ios_base::sync_with_stdio(false);\\n    cin.tie(NULL);\\n    \\n    // Viết code của em tại đây...\\n    \\n    return 0;\\n}`,
-    python: `import sys\\n\\ndef solve():\\n    # Viết code của em tại đây...\\n    pass\\n\\nif __name__ == '__main__':\\n    solve()`
+    cpp: `#include <bits/stdc++.h>\\nusing namespace std;\\n\\nint main() {\\n    ios_base::sync_with_stdio(false);\\n    cin.tie(NULL);\\n    \\n    // Nhập code giải bài của em tại đây...\\n    \\n    return 0;\\n}`,
+    python: `import sys\\n\\ndef solve():\\n    # Nhập code giải bài của em tại đây...\\n    pass\\n\\nif __name__ == '__main__':\\n    solve()`
 };
 
 const editor = CodeMirror.fromTextArea(document.getElementById("codeEditor"), {
@@ -398,38 +484,157 @@ const editor = CodeMirror.fromTextArea(document.getElementById("codeEditor"), {
     autoCloseBrackets: true,
     matchBrackets: true
 });
-editor.setValue(templates.cpp);
+
+function getDraftKey(lang) {
+    return `hsg_draft_u${USER_ID}_p${PROBLEM_ID}_${lang}`;
+}
+
+function loadDraftOrTemplate(lang) {
+    const saved = localStorage.getItem(getDraftKey(lang));
+    const badge = document.getElementById("draftStatusBadge");
+    if (saved) {
+        editor.setValue(saved);
+        badge.className = "badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill";
+        badge.innerHTML = `<i class="bi bi-cloud-check-fill me-1"></i> Đã khôi phục bản nháp (${lang.toUpperCase()})`;
+    } else {
+        editor.setValue(templates[lang]);
+        badge.className = "badge bg-light text-muted border px-3 py-2 rounded-pill";
+        badge.innerHTML = `<i class="bi bi-cloud me-1"></i> Đang dùng khung mẫu`;
+    }
+}
+
+// Tải bản nháp khi vừa mở trang
+loadDraftOrTemplate("cpp");
 
 function changeEditorMode() {
     const lang = document.getElementById("language").value;
-    if (lang === "cpp") {
-        editor.setOption("mode", "text/x-c++src");
-        editor.setValue(templates.cpp);
-    } else {
-        editor.setOption("mode", "python");
-        editor.setValue(templates.python);
-    }
+    editor.setOption("mode", lang === "cpp" ? "text/x-c++src" : "python");
+    loadDraftOrTemplate(lang);
+}
+
+// CHỨC NĂNG 3: LƯU NHÁP
+function saveDraft() {
+    const lang = document.getElementById("language").value;
+    const code = editor.getValue();
+    localStorage.setItem(getDraftKey(lang), code);
+    
+    const now = new Date().toLocaleTimeString('vi-VN');
+    const badge = document.getElementById("draftStatusBadge");
+    badge.className = "badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill";
+    badge.innerHTML = `<i class="bi bi-check2-all me-1"></i> Đã lưu nháp lúc ${now}`;
 }
 
 function resetTemplate() {
-    if (confirm("Đặt lại code về khung mẫu ban đầu?")) {
-        changeEditorMode();
+    if (confirm("Xóa code hiện tại để quay về khung mẫu ban đầu?")) {
+        const lang = document.getElementById("language").value;
+        editor.setValue(templates[lang]);
     }
 }
 
-async function submitCode() {
-    const btn = document.getElementById("submitBtn");
+// Bật/tắt khung Chạy thử kết quả
+function toggleCustomTest() {
+    const panel = document.getElementById("customTestPanel");
+    panel.style.display = (panel.style.display === "none") ? "block" : "none";
+}
+
+// CHỨC NĂNG 1: CHẠY TEST KIỂM TRA CODE HỢP LỆ
+async function validateCode() {
+    const btn = document.getElementById("btnValidate");
+    const resultBox = document.getElementById("resultBox");
+    const code = editor.getValue();
+    if (!code.trim()) { alert("Vui lòng nhập code trước khi kiểm tra!"); return; }
+    
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Đang kiểm tra...`;
+    resultBox.innerHTML = "";
+    
+    try {
+        const res = await fetch(`/validate/${PROBLEM_ID}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language: document.getElementById("language").value, code: code })
+        });
+        const data = await res.json();
+        
+        if (data.valid) {
+            resultBox.innerHTML = `
+                <div class="alert alert-success border-success shadow-sm d-flex align-items-center gap-3 mb-0">
+                    <i class="bi bi-check-circle-fill fs-2 text-success"></i>
+                    <div>
+                        <h6 class="fw-bold mb-1">✅ Code đã hợp lệ! (${data.status})</h6>
+                        <div class="small">Chương trình biên dịch thành công, chạy đúng trên Test mẫu (${data.time}) và sẵn sàng để <b>Nộp bài lấy điểm</b>.</div>
+                    </div>
+                </div>`;
+        } else {
+            resultBox.innerHTML = `
+                <div class="alert alert-danger border-danger shadow-sm mb-0">
+                    <h6 class="fw-bold mb-1"><i class="bi bi-x-octagon-fill me-1"></i> Code chưa hợp lệ: ${data.status}</h6>
+                    <div class="small mb-2">${data.message}</div>
+                    ${data.error ? `<pre class="bg-dark text-warning p-2 mb-0 rounded small">${data.error}</pre>` : ''}
+                </div>`;
+        }
+    } catch (e) {
+        resultBox.innerHTML = `<div class="alert alert-danger">Lỗi kết nối đến máy chủ kiểm tra!</div>`;
+    }
+    
+    btn.disabled = false;
+    btn.innerHTML = `<i class="bi bi-shield-check me-1"></i> 1. Chạy Test (Hợp lệ)`;
+}
+
+// CHỨC NĂNG 2: CHẠY THỬ KẾT QUẢ (CUSTOM INPUT -> OUTPUT)
+async function runCustomTest() {
+    const btn = document.getElementById("btnRunCustom");
+    const outBox = document.getElementById("customOutput");
+    const code = editor.getValue();
+    const customIn = document.getElementById("customInput").value;
+    
+    if (!code.trim()) { alert("Vui lòng nhập code trước khi chạy thử!"); return; }
+    
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Đang chạy...`;
+    outBox.value = "Đang biên dịch và chạy dữ liệu...";
+    
+    try {
+        const res = await fetch(`/run_custom/${PROBLEM_ID}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                language: document.getElementById("language").value,
+                code: code,
+                stdin: customIn
+            })
+        });
+        const data = await res.json();
+        if (data.error) {
+            outBox.value = `[LỖI - ${data.status}]\n${data.error}`;
+        } else {
+            outBox.value = data.output !== "" ? data.output : "(Chương trình không in ra kết quả nào)";
+        }
+    } catch (e) {
+        outBox.value = "Lỗi kết nối đến máy chấm!";
+    }
+    
+    btn.disabled = false;
+    btn.innerHTML = `<i class="bi bi-play-fill"></i> Chạy ngay`;
+}
+
+// CHỨC NĂNG 4: NỘP BÀI LẤY ĐIỂM CHÍNH THỨC
+async function submitOfficial() {
+    const btn = document.getElementById("btnSubmit");
     const resultBox = document.getElementById("resultBox");
     const code = editor.getValue();
     
     if (!code.trim()) { alert("Vui lòng nhập code trước khi nộp!"); return; }
     
+    // Tự động lưu nháp trước khi nộp
+    saveDraft();
+    
     btn.disabled = true;
-    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span>Đang biên dịch & chạy test...`;
+    btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Đang chấm điểm...`;
     resultBox.innerHTML = "";
     
     try {
-        const res = await fetch("/submit/{{ problem.id }}", {
+        const res = await fetch(`/submit/${PROBLEM_ID}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ language: document.getElementById("language").value, code: code })
@@ -437,12 +642,12 @@ async function submitCode() {
         const data = await res.json();
         
         let headerColor = data.is_ac ? "bg-success text-white" : "bg-warning text-dark";
-        let titleIcon = data.is_ac ? "bi-check-circle-fill" : "bi-exclamation-triangle-fill";
+        let titleIcon = data.is_ac ? "bi-trophy-fill" : "bi-exclamation-triangle-fill";
         
         let html = `
         <div class="card border-0 shadow-sm overflow-hidden">
             <div class="card-header ${headerColor} fw-bold d-flex justify-content-between align-items-center py-2 px-3">
-                <span><i class="bi ${titleIcon} me-1"></i> Kết quả chấm bài</span>
+                <span><i class="bi ${titleIcon} me-1"></i> Kết quả chấm điểm chính thức</span>
                 <span class="badge bg-white text-dark fs-6">Đạt ${data.score} test</span>
             </div>
             <ul class="list-group list-group-flush">`;
@@ -467,7 +672,7 @@ async function submitCode() {
     }
     
     btn.disabled = false;
-    btn.innerHTML = `<i class="bi bi-play-fill fs-5 align-middle"></i> Nộp bài & Chấm điểm`;
+    btn.innerHTML = `<i class="bi bi-send-check-fill me-1"></i> 4. Nộp bài lấy điểm`;
 }
 </script>
 """
@@ -720,6 +925,85 @@ def problem_detail(problem_id):
     problem = Problem.query.get_or_404(problem_id)
     return render_page(PROBLEM_HTML, problem=problem)
 
+# API 1: CHẠY TEST KIỂM TRA HỢP LỆ (DÙNG TEST MẪU CỦA ĐỀ)
+@app.route('/validate/<int:problem_id>', methods=['POST'])
+@login_required
+def validate_code(problem_id):
+    problem = Problem.query.get_or_404(problem_id)
+    data = request.json
+    code = data.get('code', '')
+    lang = data.get('language', 'cpp')
+    if lang == 'cpp':
+        code = sanitize_cpp_code(code)
+        lang_id = 54
+    else:
+        lang_id = 71
+
+    payload = {
+        "source_code": code,
+        "language_id": lang_id,
+        "stdin": problem.sample_in,
+        "expected_output": problem.sample_out,
+        "cpu_time_limit": problem.time_limit
+    }
+    try:
+        res = requests.post(JUDGE0_URL, json=payload, timeout=15).json()
+        status_id = res.get("status", {}).get("id", 0)
+        status_desc = res.get("status", {}).get("description", "Lỗi")
+        time_used = res.get("time") or "0"
+        error_msg = res.get("compile_output") or res.get("stderr") or ""
+
+        if status_id == 3:
+            return jsonify({"valid": True, "status": "Accepted (Sample)", "time": f"{time_used}s"})
+        elif status_id == 4:
+            actual_out = (res.get("stdout") or "").strip()
+            return jsonify({
+                "valid": False,
+                "status": "Sai kết quả mẫu (Wrong Answer)",
+                "message": f"Đề bài yêu cầu in ra '{problem.sample_out.strip()}', nhưng code của em in ra '{actual_out}'.",
+                "error": error_msg
+            })
+        else:
+            return jsonify({
+                "valid": False,
+                "status": status_desc,
+                "message": "Code gặp lỗi khi biên dịch hoặc chạy thử trên dữ liệu mẫu.",
+                "error": error_msg
+            })
+    except Exception as e:
+        return jsonify({"valid": False, "status": "Lỗi kết nối", "message": str(e), "error": ""})
+
+# API 2: CHẠY THỬ KẾT QUẢ VỚI INPUT TỰ NHẬP
+@app.route('/run_custom/<int:problem_id>', methods=['POST'])
+@login_required
+def run_custom(problem_id):
+    problem = Problem.query.get_or_404(problem_id)
+    data = request.json
+    code = data.get('code', '')
+    lang = data.get('language', 'cpp')
+    custom_in = data.get('stdin', '')
+    if lang == 'cpp':
+        code = sanitize_cpp_code(code)
+        lang_id = 54
+    else:
+        lang_id = 71
+
+    payload = {
+        "source_code": code,
+        "language_id": lang_id,
+        "stdin": custom_in,
+        "cpu_time_limit": problem.time_limit
+    }
+    try:
+        res = requests.post(JUDGE0_URL, json=payload, timeout=15).json()
+        status_desc = res.get("status", {}).get("description", "Lỗi")
+        error_msg = res.get("compile_output") or res.get("stderr") or ""
+        stdout = res.get("stdout") or ""
+        return jsonify({"status": status_desc, "output": stdout, "error": error_msg})
+    except Exception as e:
+        return jsonify({"status": "Lỗi kết nối", "output": "", "error": str(e)})
+
+# API 4: NỘP BÀI LẤY ĐIỂM CHÍNH THỨC
 @app.route('/submit/<int:problem_id>', methods=['POST'])
 @login_required
 def submit_code(problem_id):
@@ -888,6 +1172,9 @@ def init_db():
             )
             db.session.add(p1)
             db.session.commit()
+
+# Khởi tạo bảng cơ sở dữ liệu ngay khi ứng dụng khởi động (tương thích Gunicorn/Render)
 init_db()
+
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
