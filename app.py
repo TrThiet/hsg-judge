@@ -4,6 +4,7 @@ import json
 import zipfile
 import requests
 from datetime import datetime
+from sqlalchemy import text
 from flask import Flask, render_template_string, request, redirect, url_for, flash, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
@@ -29,6 +30,18 @@ class User(UserMixin, db.Model):
     fullname = db.Column(db.String(100), nullable=False)
     password = db.Column(db.String(200), nullable=False)
     is_admin = db.Column(db.Boolean, default=False)
+    is_banned = db.Column(db.Boolean, default=False)
+    device_token = db.Column(db.String(128), default="")
+    hardware_hash = db.Column(db.String(128), default="")
+    last_ip = db.Column(db.String(50), default="")
+
+class BannedDevice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    device_token = db.Column(db.String(128), index=True)
+    hardware_hash = db.Column(db.String(128), index=True)
+    banned_username = db.Column(db.String(50))
+    reason = db.Column(db.String(255), default="Vi phạm quy chế")
+    banned_at = db.Column(db.DateTime, default=datetime.now)
 
 class Problem(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -58,6 +71,44 @@ class Submission(db.Model):
 @login_manager.user_loader
 def load_user(user_id):
     return User.query.get(int(user_id))
+
+# ================= KIỂM TRA CHẶN TÀI KHOẢN & THIẾT BỊ =================
+
+def is_device_banned(dev_token, hw_hash):
+    if not dev_token and not hw_hash:
+        return None
+    conditions = []
+    if dev_token:
+        conditions.append(BannedDevice.device_token == dev_token)
+    if hw_hash:
+        conditions.append(BannedDevice.hardware_hash == hw_hash)
+    return BannedDevice.query.filter(db.or_(*conditions)).first()
+
+@app.before_request
+def check_global_ban():
+    if request.endpoint in ('static', 'banned_notice', 'logout'):
+        return
+
+    # 1. Kiểm tra tài khoản đang đăng nhập có bị ban không
+    if current_user.is_authenticated and not current_user.is_admin:
+        if current_user.is_banned:
+            logout_user()
+            return redirect(url_for('banned_notice', reason="Tài khoản của bạn đã bị khóa bởi giáo viên."))
+
+    # 2. Kiểm tra mã thiết bị gửi qua Header / Cookie
+    dev_token = request.headers.get('X-Device-Token') or request.cookies.get('_oj_dev_token', '')
+    hw_hash = request.headers.get('X-Hardware-Hash') or request.cookies.get('_oj_hw_hash', '')
+
+    banned_dev = is_device_banned(dev_token, hw_hash)
+    if banned_dev:
+        # Nếu thiết bị bị cấm đang đăng nhập bằng nick khác -> Ban luôn nick đó!
+        if current_user.is_authenticated and not current_user.is_admin:
+            current_user.is_banned = True
+            db.session.commit()
+            logout_user()
+        if request.is_json:
+            return jsonify({"error": f"Thiết bị này đã bị cấm truy cập vĩnh viễn! ({banned_dev.reason})"}), 403
+        return redirect(url_for('banned_notice', reason=banned_dev.reason))
 
 # ================= GIAO DIỆN HTML HIỆN ĐẠI =================
 
@@ -188,7 +239,7 @@ BASE_LAYOUT = """
                 <li class="nav-item"><a class="nav-link" href="/"><i class="bi bi-grid-fill me-1"></i> Kho bài tập</a></li>
                 <li class="nav-item"><a class="nav-link" href="/leaderboard"><i class="bi bi-trophy-fill me-1"></i> Bảng xếp hạng</a></li>
                 {% if current_user.is_authenticated and current_user.is_admin %}
-                <li class="nav-item"><a class="nav-link text-warning fw-bold" href="/admin"><i class="bi bi-plus-circle-fill me-1"></i> Quản lý Đề bài</a></li>
+                <li class="nav-item"><a class="nav-link text-warning fw-bold" href="/admin"><i class="bi bi-shield-lock-fill me-1"></i> Quản lý Đề & Học sinh</a></li>
                 {% endif %}
             </ul>
             <ul class="navbar-nav align-items-center gap-2">
@@ -220,6 +271,72 @@ BASE_LAYOUT = """
     CONTENT_PLACEHOLDER
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- SCRIPT NHẬN DIỆN DẤU VÂN TAY THIẾT BỊ (CHỐNG TAB ẨN DANH & TẠO NICK MỚI) -->
+<script>
+(async function initDeviceFingerprint() {
+    let devToken = localStorage.getItem('_oj_dev_token');
+    if (!devToken) {
+        devToken = 'DEV_' + Math.random().toString(36).substring(2) + '_' + Date.now();
+        localStorage.setItem('_oj_dev_token', devToken);
+    }
+
+    // Tạo dấu vân tay phần cứng (Canvas + GPU WebGL + Màn hình + CPU + Múi giờ)
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.textBaseline = 'top';
+    ctx.font = '14px Arial';
+    ctx.fillStyle = '#f60';
+    ctx.fillRect(125, 1, 62, 20);
+    ctx.fillStyle = '#069';
+    ctx.fillText('HSG_Arena_Lock_2026', 2, 15);
+    const canvasData = canvas.toDataURL();
+
+    let gpuInfo = 'unknown';
+    try {
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        if (debugInfo) gpuInfo = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+    } catch (e) {}
+
+    const rawHw = [
+        canvasData,
+        gpuInfo,
+        screen.width + 'x' + screen.height + 'x' + screen.colorDepth,
+        navigator.hardwareConcurrency || '',
+        navigator.deviceMemory || '',
+        Intl.DateTimeFormat().resolvedOptions().timeZone
+    ].join('|||');
+
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawHw));
+    const hwHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+    window.OJ_DEVICE = { devToken, hwHash };
+    document.cookie = `_oj_dev_token=${devToken}; path=/; max-age=31536000`;
+    document.cookie = `_oj_hw_hash=${hwHash}; path=/; max-age=31536000`;
+
+    // Điền vào các form ẩn nếu đang ở trang Login/Register
+    document.querySelectorAll('input[name="device_token"]').forEach(el => el.value = devToken);
+    document.querySelectorAll('input[name="hardware_hash"]').forEach(el => el.value = hwHash);
+
+    // Tự động kiểm tra ngầm ngay khi tải trang
+    if (!window.location.pathname.startsWith('/banned')) {
+        fetch('/api/verify_device', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Device-Token': devToken,
+                'X-Hardware-Hash': hwHash
+            },
+            body: JSON.stringify({ device_token: devToken, hardware_hash: hwHash })
+        }).then(r => {
+            if (r.status === 403) {
+                window.location.href = '/banned';
+            }
+        }).catch(() => {});
+    }
+})();
+</script>
 </body>
 </html>
 """
@@ -339,7 +456,6 @@ PROBLEM_HTML = """
 </div>
 
 <div class="row g-4">
-    <!-- Cột trái: Đề bài -->
     <div class="col-lg-5">
         <div class="card card-modern h-100">
             <div class="card-header-modern bg-light">
@@ -381,7 +497,6 @@ PROBLEM_HTML = """
         </div>
     </div>
 
-    <!-- Cột phải: Khung soạn thảo + 4 Chức năng -->
     <div class="col-lg-7">
         <div class="card card-modern">
             <div class="card-header-modern d-flex justify-content-between align-items-center bg-dark text-white py-2 px-3">
@@ -421,7 +536,6 @@ PROBLEM_HTML = """
                     </button>
                 </div>
 
-                <!-- KHUNG 2: CHẠY THỬ KẾT QUẢ -->
                 <div id="customTestPanel" class="card border-primary-subtle bg-light mb-3" style="display: none;">
                     <div class="card-header bg-primary-subtle text-primary fw-bold py-2 px-3 d-flex justify-content-between align-items-center">
                         <span><i class="bi bi-cpu me-1"></i> Chạy thử với dữ liệu tự nhập</span>
@@ -443,7 +557,6 @@ PROBLEM_HTML = """
                     </div>
                 </div>
 
-                <!-- KHUNG HIỂN THỊ KẾT QUẢ CHẤM -->
                 <div id="resultBox"></div>
             </div>
         </div>
@@ -537,6 +650,7 @@ async function validateCode() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ language: document.getElementById("language").value, code: code })
         });
+        if (res.status === 403) { window.location.href = '/banned'; return; }
         const data = await res.json();
         
         if (data.valid) {
@@ -586,6 +700,7 @@ async function runCustomTest() {
                 stdin: customIn
             })
         });
+        if (res.status === 403) { window.location.href = '/banned'; return; }
         const data = await res.json();
         if (data.error) {
             outBox.value = `[LỖI - ${data.status}]\n${data.error}`;
@@ -618,6 +733,7 @@ async function submitOfficial() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ language: document.getElementById("language").value, code: code })
         });
+        if (res.status === 403) { window.location.href = '/banned'; return; }
         const data = await res.json();
         
         let headerColor = data.is_full ? "bg-success text-white" : (data.score > 0 ? "bg-primary text-white" : "bg-danger text-white");
@@ -657,6 +773,76 @@ async function submitOfficial() {
 """
 
 ADMIN_HTML = """
+<!-- BẢNG QUẢN LÝ HỌC SINH & KHÓA THIẾT BỊ VĨNH VIỄN -->
+<div class="card card-modern mb-4 border-danger-subtle">
+    <div class="card-header-modern bg-danger text-white d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-shield-fill-exclamation me-1"></i> Quản Lý Tài Khoản Học Sinh & Khóa Thiết Bị Vĩnh Viễn</span>
+        <span class="badge bg-white text-danger">{{ students|length }} học sinh</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Họ và tên</th>
+                    <th>Tài khoản</th>
+                    <th>Mã thiết bị (Phần cứng)</th>
+                    <th>Trạng thái</th>
+                    <th class="text-end">Thao tác khóa</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in students %}
+                <tr>
+                    <td class="text-muted">#{{ s.id }}</td>
+                    <td class="fw-bold text-dark">{{ s.fullname }}</td>
+                    <td class="font-monospace text-primary">@{{ s.username }}</td>
+                    <td>
+                        {% if s.hardware_hash %}
+                            <span class="badge bg-light text-dark border font-monospace" title="{{ s.hardware_hash }}">
+                                <i class="bi bi-laptop me-1"></i>{{ s.hardware_hash[:14] }}...
+                            </span>
+                        {% else %}
+                            <span class="text-muted small">Chưa ghi nhận</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if s.is_banned %}
+                            <span class="badge bg-danger text-white px-2 py-1 rounded-pill">
+                                <i class="bi bi-slash-circle-fill me-1"></i> ĐÃ BAN + KHÓA MÁY
+                            </span>
+                        {% else %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1 rounded-pill">
+                                Hoạt động
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        {% if not s.is_banned %}
+                        <form method="POST" action="/admin/ban_user/{{ s.id }}" class="d-inline" onsubmit="return confirm('Xác nhận BAN tài khoản {{ s.username }} và CẤM VĨNH VIỄN thiết bị này truy cập lại (kể cả khi đổi nick)?')">
+                            <input type="hidden" name="reason" value="Vi phạm nội quy / Gian lận bài thi">
+                            <button type="submit" class="btn btn-sm btn-danger fw-semibold rounded-pill px-3">
+                                <i class="bi bi-hammer me-1"></i> Ban Nick & Thiết Bị
+                            </button>
+                        </form>
+                        {% else %}
+                        <form method="POST" action="/admin/unban_user/{{ s.id }}" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-outline-success fw-semibold rounded-pill px-3">
+                                <i class="bi bi-unlock-fill me-1"></i> Gỡ Ban
+                            </button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center py-3 text-muted">Chưa có tài khoản học sinh nào đăng ký.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- PHẦN THÊM ĐỀ BÀI MỚI -->
 <div class="row g-4">
     <div class="col-lg-8">
         <div class="card card-modern">
@@ -798,6 +984,9 @@ LEADERBOARD_HTML = """
                     <th>Tài khoản</th>
                     <th class="text-center">Tổng điểm tích lũy</th>
                     <th class="text-center">Tổng lượt nộp</th>
+                    {% if current_user.is_authenticated and current_user.is_admin %}
+                    <th class="text-end">Quản trị</th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -813,9 +1002,22 @@ LEADERBOARD_HTML = """
                     <td class="text-muted font-monospace">@{{ row.username }}</td>
                     <td class="text-center"><span class="badge bg-primary fs-6 px-3 rounded-pill">{{ "%.2f"|format(row.total_score) }} điểm</span></td>
                     <td class="text-center text-muted fw-medium">{{ row.submissions }}</td>
+                    {% if current_user.is_authenticated and current_user.is_admin %}
+                    <td class="text-end">
+                        {% if not row.is_banned %}
+                        <form method="POST" action="/admin/ban_user/{{ row.user_id }}" class="d-inline" onsubmit="return confirm('Ban tài khoản {{ row.username }} và khóa vĩnh viễn thiết bị này?')">
+                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">
+                                <i class="bi bi-hammer"></i> Ban & Khóa Máy
+                            </button>
+                        </form>
+                        {% else %}
+                        <span class="badge bg-danger">Đã Ban</span>
+                        {% endif %}
+                    </td>
+                    {% endif %}
                 </tr>
                 {% else %}
-                <tr><td colspan="5" class="text-center py-4 text-muted">Chưa có học sinh nào nộp bài.</td></tr>
+                <tr><td colspan="6" class="text-center py-4 text-muted">Chưa có học sinh nào nộp bài.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -833,6 +1035,8 @@ AUTH_HTML = """
             <div class="card-body p-4">
                 <form method="POST">
                     <input type="hidden" name="action" value="login">
+                    <input type="hidden" name="device_token" value="">
+                    <input type="hidden" name="hardware_hash" value="">
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Tên đăng nhập</label>
                         <input type="text" name="username" class="form-control" placeholder="Nhập tài khoản..." required>
@@ -853,6 +1057,8 @@ AUTH_HTML = """
             <div class="card-body p-4">
                 <form method="POST">
                     <input type="hidden" name="action" value="register">
+                    <input type="hidden" name="device_token" value="">
+                    <input type="hidden" name="hardware_hash" value="">
                     <div class="mb-2">
                         <label class="form-label small fw-semibold">Họ và tên học sinh</label>
                         <input type="text" name="fullname" class="form-control form-control-sm" placeholder="VD: Nguyễn Văn A - Lớp 11Tin" required>
@@ -867,6 +1073,28 @@ AUTH_HTML = """
                     </div>
                     <button type="submit" class="btn btn-outline-primary w-100 fw-semibold">Tạo tài khoản ngay</button>
                 </form>
+            </div>
+        </div>
+    </div>
+</div>
+"""
+
+BANNED_HTML = """
+<div class="row justify-content-center mt-5">
+    <div class="col-md-6">
+        <div class="card border-danger shadow-lg text-center p-4 rounded-4">
+            <div class="card-body">
+                <div class="text-danger mb-3" style="font-size: 4rem;">
+                    <i class="bi bi-slash-circle-fill"></i>
+                </div>
+                <h3 class="fw-bold text-danger mb-2">TRUY CẬP BỊ CẤM VĨNH VIỄN</h3>
+                <p class="text-dark fw-medium mb-3">
+                    Tài khoản và thiết bị này đã bị giáo viên khóa quyền truy cập vào hệ thống <b>HSG Code Arena</b>.
+                </p>
+                <div class="alert alert-danger small mb-0">
+                    <b>Lý do:</b> {{ reason }}<br>
+                    <i>(Mọi nỗ lực tạo tài khoản mới hoặc sử dụng chế độ ẩn danh trên thiết bị này đều bị từ chối.)</i>
+                </div>
             </div>
         </div>
     </div>
@@ -891,6 +1119,39 @@ def extract_tests_from_zip(zip_file):
                 out_content = z.read(out_candidates[0]).decode('utf-8', errors='ignore').strip()
                 test_cases.append({"input": in_content, "expected": out_content})
     return test_cases
+
+@app.route('/banned')
+def banned_notice():
+    reason = request.args.get('reason', 'Vi phạm nội quy / Gian lận bài thi')
+    return render_page(BANNED_HTML, reason=reason)
+
+@app.route('/api/verify_device', methods=['POST'])
+def verify_device():
+    data = request.json or {}
+    dev_token = data.get('device_token', '')
+    hw_hash = data.get('hardware_hash', '')
+
+    banned_dev = is_device_banned(dev_token, hw_hash)
+    if banned_dev:
+        if current_user.is_authenticated and not current_user.is_admin:
+            current_user.is_banned = True
+            db.session.commit()
+            logout_user()
+        return jsonify({"banned": True, "reason": banned_dev.reason}), 403
+
+    # Cập nhật dấu vết thiết bị mới nhất cho tài khoản đang đăng nhập
+    if current_user.is_authenticated and not current_user.is_admin:
+        updated = False
+        if dev_token and current_user.device_token != dev_token:
+            current_user.device_token = dev_token
+            updated = True
+        if hw_hash and current_user.hardware_hash != hw_hash:
+            current_user.hardware_hash = hw_hash
+            updated = True
+        if updated:
+            db.session.commit()
+
+    return jsonify({"banned": False})
 
 @app.route('/')
 def index():
@@ -1066,7 +1327,14 @@ def leaderboard():
             if s.problem_id not in best_per_problem or s.score > best_per_problem[s.problem_id]:
                 best_per_problem[s.problem_id] = s.score
         total_score = round(sum(best_per_problem.values()), 2)
-        board.append({"fullname": u.fullname, "username": u.username, "total_score": total_score, "submissions": len(subs)})
+        board.append({
+            "user_id": u.id,
+            "fullname": u.fullname,
+            "username": u.username,
+            "is_banned": u.is_banned,
+            "total_score": total_score,
+            "submissions": len(subs)
+        })
     board.sort(key=lambda x: (-x['total_score'], x['submissions']))
     return render_page(LEADERBOARD_HTML, board=board)
 
@@ -1107,7 +1375,55 @@ def admin():
         flash(f"Đã thêm bài tập {code} (Thang điểm {max_score}) với {len(test_cases)} test cases!", "success")
         return redirect(url_for('index'))
     problems = Problem.query.all()
-    return render_page(ADMIN_HTML, problems=problems)
+    students = User.query.filter_by(is_admin=False).order_by(User.id.desc()).all()
+    return render_page(ADMIN_HTML, problems=problems, students=students)
+
+@app.route('/admin/ban_user/<int:user_id>', methods=['POST'])
+@login_required
+def ban_user(user_id):
+    if not current_user.is_admin:
+        return redirect(url_for('index'))
+    student = User.query.get_or_404(user_id)
+    if student.is_admin:
+        flash("Không thể ban tài khoản giáo viên!", "danger")
+        return redirect(url_for('admin'))
+
+    reason = request.form.get('reason', 'Vi phạm nội quy / Gian lận bài thi')
+    student.is_banned = True
+
+    # Lưu thiết bị của học sinh vào danh sách cấm vĩnh viễn
+    if student.device_token or student.hardware_hash:
+        exists = is_device_banned(student.device_token, student.hardware_hash)
+        if not exists:
+            ban_rec = BannedDevice(
+                device_token=student.device_token,
+                hardware_hash=student.hardware_hash,
+                banned_username=student.username,
+                reason=reason
+            )
+            db.session.add(ban_rec)
+
+    db.session.commit()
+    flash(f"Đã BAN tài khoản @{student.username} và KHÓA VĨNH VIỄN thiết bị của học sinh này!", "warning")
+    return redirect(request.referrer or url_for('admin'))
+
+@app.route('/admin/unban_user/<int:user_id>', methods=['POST'])
+@login_required
+def unban_user(user_id):
+    if not current_user.is_admin:
+        return redirect(url_for('index'))
+    student = User.query.get_or_404(user_id)
+    student.is_banned = False
+
+    # Gỡ khóa thiết bị gắn với tài khoản này
+    if student.device_token:
+        BannedDevice.query.filter_by(device_token=student.device_token).delete()
+    if student.hardware_hash:
+        BannedDevice.query.filter_by(hardware_hash=student.hardware_hash).delete()
+
+    db.session.commit()
+    flash(f"Đã gỡ khóa tài khoản @{student.username} và mở khóa thiết bị.", "success")
+    return redirect(request.referrer or url_for('admin'))
 
 @app.route('/admin/delete/<int:problem_id>')
 @login_required
@@ -1126,12 +1442,28 @@ def login():
         action = request.form.get('action')
         username = request.form.get('username').strip()
         password = request.form.get('password')
+        dev_token = request.form.get('device_token') or request.cookies.get('_oj_dev_token', '')
+        hw_hash = request.form.get('hardware_hash') or request.cookies.get('_oj_hw_hash', '')
+        client_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
+
+        # Kiểm tra ngay lúc đăng nhập / đăng ký xem thiết bị đã bị ban chưa
+        banned_dev = is_device_banned(dev_token, hw_hash)
+        if banned_dev:
+            return redirect(url_for('banned_notice', reason=banned_dev.reason))
+
         if action == 'register':
             fullname = request.form.get('fullname').strip()
             if User.query.filter_by(username=username).first():
                 flash("Tên đăng nhập đã tồn tại!", "danger")
             else:
-                new_user = User(username=username, fullname=fullname, password=generate_password_hash(password))
+                new_user = User(
+                    username=username,
+                    fullname=fullname,
+                    password=generate_password_hash(password),
+                    device_token=dev_token,
+                    hardware_hash=hw_hash,
+                    last_ip=client_ip
+                )
                 db.session.add(new_user)
                 db.session.commit()
                 login_user(new_user)
@@ -1139,6 +1471,26 @@ def login():
         else:
             user = User.query.filter_by(username=username).first()
             if user and check_password_hash(user.password, password):
+                if user.is_banned:
+                    # Nếu tài khoản bị ban cố tình đăng nhập trên thiết bị mới -> Ban luôn thiết bị mới này!
+                    if not user.is_admin and (dev_token or hw_hash):
+                        if not is_device_banned(dev_token, hw_hash):
+                            db.session.add(BannedDevice(
+                                device_token=dev_token,
+                                hardware_hash=hw_hash,
+                                banned_username=user.username,
+                                reason="Tài khoản bị khóa cố tình đăng nhập lại"
+                            ))
+                            db.session.commit()
+                    return redirect(url_for('banned_notice', reason="Tài khoản của bạn đã bị khóa vĩnh viễn!"))
+
+                # Cập nhật thông tin thiết bị mới nhất cho học sinh
+                if not user.is_admin:
+                    if dev_token: user.device_token = dev_token
+                    if hw_hash: user.hardware_hash = hw_hash
+                    user.last_ip = client_ip
+                    db.session.commit()
+
                 login_user(user)
                 return redirect(url_for('index'))
             flash("Sai tên đăng nhập hoặc mật khẩu!", "danger")
@@ -1153,6 +1505,28 @@ def logout():
 def init_db():
     with app.app_context():
         db.create_all()
+        # Tự động bổ sung cột mới nếu database cũ đã tồn tại
+        try:
+            db.session.execute(text("ALTER TABLE user ADD COLUMN is_banned BOOLEAN DEFAULT 0"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        try:
+            db.session.execute(text("ALTER TABLE user ADD COLUMN device_token VARCHAR(128) DEFAULT ''"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        try:
+            db.session.execute(text("ALTER TABLE user ADD COLUMN hardware_hash VARCHAR(128) DEFAULT ''"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        try:
+            db.session.execute(text("ALTER TABLE user ADD COLUMN last_ip VARCHAR(50) DEFAULT ''"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+
         if not User.query.filter_by(username='admin').first():
             admin_user = User(username='admin', fullname='Giáo viên Phụ trách', password=generate_password_hash('admin123'), is_admin=True)
             db.session.add(admin_user)
