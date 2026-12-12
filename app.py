@@ -55,7 +55,7 @@ class BannedDevice(db.Model):
 
 class ActivityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    action_type = db.Column(db.String(30), nullable=False)  # 'register', 'login', 'blocked'
+    action_type = db.Column(db.String(30), nullable=False)
     username = db.Column(db.String(50), nullable=False)
     fullname = db.Column(db.String(100), nullable=False)
     ip_address = db.Column(db.String(50), default="")
@@ -82,6 +82,7 @@ class Submission(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     problem_id = db.Column(db.Integer, db.ForeignKey('problem.id'), nullable=False)
     language = db.Column(db.String(20), nullable=False)
+    code = db.Column(db.Text, default="")
     passed_tests = db.Column(db.Integer, default=0)
     total_tests = db.Column(db.Integer, default=0)
     score = db.Column(db.Float, default=0.0)
@@ -306,14 +307,12 @@ BASE_LAYOUT = """
     CONTENT_PLACEHOLDER
 </div>
 
-<!-- KHUNG THÔNG BÁO POPUP REALTIME CHO ADMIN -->
 {% if current_user.is_authenticated and current_user.is_admin %}
 <div class="toast-container position-fixed bottom-0 end-0 p-3" id="adminToastContainer" style="z-index: 9999;"></div>
 {% endif %}
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 
-<!-- SCRIPT NHẬN DIỆN DẤU VÂN TAY THIẾT BỊ (CHỐNG TAB ẨN DANH & TẠO NICK MỚI) -->
 <script>
 (async function initDeviceFingerprint() {
     let devToken = localStorage.getItem('_oj_dev_token');
@@ -377,7 +376,6 @@ BASE_LAYOUT = """
 </script>
 
 {% if current_user.is_authenticated and current_user.is_admin %}
-<!-- SCRIPT TỰ ĐỘNG BÁO CHO ADMIN KHI CÓ HỌC SINH TẠO TÀI KHOẢN HOẶC ĐĂNG NHẬP -->
 <script>
 (function pollAdminNotifications() {
     const STORAGE_KEY = 'hsg_admin_last_seen_log_id';
@@ -886,6 +884,84 @@ async function submitOfficial() {
 """
 
 ADMIN_HTML = """
+<!-- BẢNG BÀI NỘP GẦN NHẤT CỦA HỌC SINH (XEM CODE TRỰC TIẾP) -->
+<div class="card card-modern mb-4 border-success-subtle">
+    <div class="card-header-modern bg-success text-white d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-code-square me-1"></i> Bài Nộp Gần Nhất Của Học Sinh (Bấm để xem code)</span>
+        <span class="badge bg-white text-success">{{ recent_submissions|length }} bài gần nhất</span>
+    </div>
+    <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+        <table class="table table-modern table-sm mb-0">
+            <thead>
+                <tr>
+                    <th style="width: 155px;">Thời gian nộp</th>
+                    <th>Học sinh</th>
+                    <th>Bài tập</th>
+                    <th style="width: 100px;">Ngôn ngữ</th>
+                    <th style="width: 130px;">Kết quả</th>
+                    <th class="text-end" style="width: 130px;">Mã nguồn</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in recent_submissions %}
+                <tr>
+                    <td class="text-muted small font-monospace">{{ item.sub.submitted_at.strftime('%H:%M:%S %d/%m') }}</td>
+                    <td>
+                        <div class="fw-bold text-dark">{{ item.user.fullname }}</div>
+                        <div class="small text-muted font-monospace">@{{ item.user.username }}</div>
+                    </td>
+                    <td>
+                        <span class="badge bg-primary-subtle text-primary font-monospace">{{ item.problem.code }}</span>
+                        <span class="small fw-semibold text-dark ms-1">{{ item.problem.title }}</span>
+                    </td>
+                    <td><span class="badge bg-secondary text-uppercase">{{ item.sub.language }}</span></td>
+                    <td>
+                        {% if item.sub.score >= item.problem.max_score %}
+                            <span class="badge bg-success">{{ "%.2f"|format(item.sub.score) }}đ ({{ item.sub.passed_tests }}/{{ item.sub.total_tests }})</span>
+                        {% elif item.sub.score > 0 %}
+                            <span class="badge bg-warning text-dark">{{ "%.2f"|format(item.sub.score) }}đ ({{ item.sub.passed_tests }}/{{ item.sub.total_tests }})</span>
+                        {% else %}
+                            <span class="badge bg-danger">0đ ({{ item.sub.passed_tests }}/{{ item.sub.total_tests }})</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold rounded-pill px-3" onclick="viewSubmissionCode({{ item.sub.id }})">
+                            <i class="bi bi-eye-fill me-1"></i> Xem code
+                        </button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center py-3 text-muted">Chưa có bài nộp nào từ học sinh.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- MODAL HIỂN THỊ MÃ NGUỒN CỦA HỌC SINH -->
+<div class="modal fade" id="codeViewerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="modalCodeTitle">Chi tiết bài làm</h5>
+                    <div class="small text-warning" id="modalCodeMeta"></div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body bg-dark p-0">
+                <pre id="modalCodeBody" class="text-light p-3 mb-0" style="font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;"></pre>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" onclick="copyModalCode()">
+                    <i class="bi bi-clipboard me-1"></i> Copy toàn bộ code
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- NHẬT KÝ HOẠT ĐỘNG: AI VỪA TẠO TÀI KHOẢN / ĐĂNG NHẬP -->
 <div class="card card-modern mb-4 border-info-subtle">
     <div class="card-header-modern bg-info text-dark d-flex justify-content-between align-items-center">
@@ -1164,6 +1240,25 @@ function addTestRow() {
     div.innerHTML = `<div class="col-6"><textarea name="tc_in[]" class="form-control font-monospace form-control-sm" placeholder="Input Test tiếp theo" rows="2"></textarea></div><div class="col-6"><textarea name="tc_out[]" class="form-control font-monospace form-control-sm" placeholder="Output Test tiếp theo" rows="2"></textarea></div>`;
     document.getElementById('tcContainer').appendChild(div);
 }
+
+async function viewSubmissionCode(subId) {
+    try {
+        const res = await fetch(`/api/admin/submission/${subId}`);
+        if (!res.ok) { alert("Không thể tải mã nguồn bài nộp này!"); return; }
+        const data = await res.json();
+        document.getElementById('modalCodeTitle').textContent = `${data.fullname} (@${data.username}) — Bài ${data.problem_code}`;
+        document.getElementById('modalCodeMeta').textContent = `Ngôn ngữ: ${data.language.toUpperCase()} | Điểm: ${data.score} (${data.passed_tests}/${data.total_tests} test) | Nộp lúc: ${data.submitted_at}`;
+        document.getElementById('modalCodeBody').textContent = data.code || "(Không có dữ liệu mã nguồn cho bài nộp cũ này)";
+        new bootstrap.Modal(document.getElementById('codeViewerModal')).show();
+    } catch (e) {
+        alert("Lỗi kết nối khi tải mã nguồn!");
+    }
+}
+
+function copyModalCode() {
+    const text = document.getElementById('modalCodeBody').textContent;
+    navigator.clipboard.writeText(text).then(() => alert("Đã sao chép toàn bộ code vào bộ nhớ tạm!"));
+}
 </script>
 """
 
@@ -1374,6 +1469,27 @@ def get_admin_activity_logs():
             })
     return jsonify({"latest_id": latest_id, "logs": new_logs})
 
+@app.route('/api/admin/submission/<int:sub_id>')
+@login_required
+def get_admin_submission_code(sub_id):
+    if not current_user.is_admin:
+        return jsonify({"error": "Forbidden"}), 403
+    sub = Submission.query.get_or_404(sub_id)
+    user = User.query.get(sub.user_id)
+    problem = Problem.query.get(sub.problem_id)
+    return jsonify({
+        "id": sub.id,
+        "username": user.username if user else "unknown",
+        "fullname": user.fullname if user else "Học sinh",
+        "problem_code": problem.code if problem else "N/A",
+        "language": sub.language,
+        "code": sub.code or "",
+        "score": f"{sub.score:.2f}",
+        "passed_tests": sub.passed_tests,
+        "total_tests": sub.total_tests,
+        "submitted_at": sub.submitted_at.strftime('%H:%M:%S %d/%m/%Y')
+    })
+
 @app.route('/admin/clear_logs', methods=['POST'])
 @login_required
 def clear_admin_logs():
@@ -1488,12 +1604,13 @@ def run_custom(problem_id):
 def submit_code(problem_id):
     problem = Problem.query.get_or_404(problem_id)
     data = request.json
-    code = data.get('code', '')
+    raw_code = data.get('code', '')
     lang = data.get('language', 'cpp')
     if lang == 'cpp':
-        code = sanitize_cpp_code(code)
+        code = sanitize_cpp_code(raw_code)
         lang_id = 54
     else:
+        code = raw_code
         lang_id = 71
 
     test_cases = json.loads(problem.test_cases_json)
@@ -1533,7 +1650,15 @@ def submit_code(problem_id):
     earned_score = round((passed_count / total_tc) * problem.max_score, 2) if total_tc > 0 else 0.0
     point_per_test = round(problem.max_score / total_tc, 2) if total_tc > 0 else 0.0
 
-    sub = Submission(user_id=current_user.id, problem_id=problem.id, language=lang, passed_tests=passed_count, total_tests=total_tc, score=earned_score)
+    sub = Submission(
+        user_id=current_user.id,
+        problem_id=problem.id,
+        language=lang,
+        code=raw_code,
+        passed_tests=passed_count,
+        total_tests=total_tc,
+        score=earned_score
+    )
     db.session.add(sub)
     db.session.commit()
 
@@ -1607,8 +1732,24 @@ def admin():
     problems = Problem.query.all()
     students = User.query.filter_by(is_admin=False).order_by(User.id.desc()).all()
     logs = ActivityLog.query.order_by(ActivityLog.id.desc()).limit(50).all()
+
+    recent_subs_raw = Submission.query.order_by(Submission.id.desc()).limit(30).all()
+    recent_submissions = []
+    for s in recent_subs_raw:
+        u = User.query.get(s.user_id)
+        p = Problem.query.get(s.problem_id)
+        if u and p:
+            recent_submissions.append({"sub": s, "user": u, "problem": p})
+
     is_cloud_db = bool(os.environ.get('DATABASE_URL'))
-    return render_page(ADMIN_HTML, problems=problems, students=students, logs=logs, is_cloud_db=is_cloud_db)
+    return render_page(
+        ADMIN_HTML,
+        problems=problems,
+        students=students,
+        logs=logs,
+        recent_submissions=recent_submissions,
+        is_cloud_db=is_cloud_db
+    )
 
 @app.route('/admin/backup_problems')
 @login_required
@@ -1808,7 +1949,8 @@ def init_db():
             "ALTER TABLE user ADD COLUMN is_banned BOOLEAN DEFAULT FALSE",
             "ALTER TABLE user ADD COLUMN device_token VARCHAR(128) DEFAULT ''",
             "ALTER TABLE user ADD COLUMN hardware_hash VARCHAR(128) DEFAULT ''",
-            "ALTER TABLE user ADD COLUMN last_ip VARCHAR(50) DEFAULT ''"
+            "ALTER TABLE user ADD COLUMN last_ip VARCHAR(50) DEFAULT ''",
+            "ALTER TABLE submission ADD COLUMN code TEXT DEFAULT ''"
         ]:
             try:
                 db.session.execute(text(col_sql))
